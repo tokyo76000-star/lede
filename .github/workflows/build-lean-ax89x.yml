@@ -1,77 +1,28 @@
-name: Build Lean OpenWrt for AX89X
-
-on:
-  workflow_dispatch:
-    inputs:
-      ssh:
-        description: '勾选进入 SSH 蓝屏选单 (make menuconfig)'
-        required: false
-        default: 'true'
-        type: boolean
-
-jobs:
-  build:
-    runs-on: ubuntu-22.04
-
-    steps:
-      - name: 1. 拉取当前仓库代码
-        uses: actions/checkout@v4
-
-      - name: 2. 清理服务器磁盘空间（防爆盘）
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
-          sudo docker image prune --all --force
-          df -h
-
-      - name: 3. 安装 Lean 编译依赖
-        run: |
-          sudo apt-get update -y
-          sudo apt-get install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
-          bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib \
-          git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev \
-          libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev \
-          libssl-dev libtool lrzsz genisoimage msmtp ninja-build p7zip p7zip-full patch pkgconf python3 \
-          python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo \
-          uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
-
-      - name: 4. 拉取 Lean 源码并更新 Feeds
-        run: |
-          git clone --depth=1 https://github.com/coolsnowwolf/lede.git
-          cd lede
-          # 取消下面这行注释可启用自带的 helloworld 源（按需）
-          # sed -i 's/^#\(.*helloworld\)/\1/' feeds.conf.default
-          ./scripts/feeds update -a
-          ./scripts/feeds install -a
-
-      - name: 5. 加载已有 .config（如果仓库里放了的话）
-        run: |
-          if [ -e .config ]; then
-            cp .config lede/.config
-          fi
-
-      - name: 6. 启动 SSH 进蓝屏选单 (Upterm)
-        if: ${{ inputs.ssh == true }}
-        uses: owenthereal/action-upterm@v2
-
-      - name: 7. 生成完整配置并下载依赖包
-        run: |
-          cd lede
+          cat << 'EOF' > .config
+          CONFIG_TARGET_qualcommax=y
+          CONFIG_TARGET_qualcommax_ipq807x=y
+          CONFIG_TARGET_qualcommax_ipq807x_DEVICE_asus_rt-ax89x=y
+          # CONFIG_TARGET_ROOTFS_INITRAMFS is not set
+          CONFIG_PACKAGE_automount=y
+          CONFIG_PACKAGE_kmod-ipt-fullconenat=y
+          CONFIG_PACKAGE_iptables-mod-fullconenat=y
+          CONFIG_PACKAGE_kmod-qca-nss-dp=y
+          CONFIG_PACKAGE_kmod-qca-nss-drv=y
+          CONFIG_PACKAGE_kmod-qca-nss-drv-bridge-mgr=y
+          CONFIG_PACKAGE_kmod-qca-nss-drv-pppoe=y
+          CONFIG_PACKAGE_kmod-qca-nss-drv-vlan-mgr=y
+          CONFIG_PACKAGE_kmod-qca-nss-ecm=y
+          CONFIG_PACKAGE_luci-app-passwall2=y
+          CONFIG_PACKAGE_luci-app-passwall2_Iptables_Transparent_Proxy=y
+          CONFIG_PACKAGE_luci-i18n-passwall2-zh-cn=y
+          CONFIG_PACKAGE_xray-core=y
+          CONFIG_PACKAGE_luci-app-samba4=y
+          CONFIG_PACKAGE_luci-app-vsftpd=y
+          CONFIG_PACKAGE_luci-app-minidlna=y
+          CONFIG_PACKAGE_luci-app-vlmcsd=y
+          CONFIG_PACKAGE_luci-app-upnp=y
+          CONFIG_PACKAGE_luci-theme-argon=y
+          # CONFIG_PACKAGE_luci-app-turboacc is not set
+          # CONFIG_PACKAGE_luci-app-nlbwmon is not set
+          EOF
           make defconfig
-          make download -j8
-          find dl -size -1024c -exec ls -l {} \;
-          find dl -size -1024c -exec rm -f {} \;
-
-      - name: 8. 多线程火力全开编译固件
-        run: |
-          cd lede
-          make -j$(nproc) || make -j1 V=s
-
-      - name: 9. 打包并上传固件与配置
-        uses: actions/upload-artifact@v4
-        with:
-          name: Lean-AX89X-Firmware
-          path: |
-            lede/bin/targets/qualcommax/ipq807x/
-            lede/.config
-            seed.config
-          if-no-files-found: warn
